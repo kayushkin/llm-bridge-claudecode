@@ -7,7 +7,30 @@
 # A failure is carried as ONE standing noteboard todo tagged
 # claude-code-canary, rewritten in place each failing week; a pass does not
 # close it, because "Claude Code changed" needs a person to act on it either way.
+#
+# The todo goes to the standalone noteboard (NOTEBOARD_URL, default :8191), or,
+# once llm-bridge-server has absorbed noteboard, to <LLM_BRIDGE_URL>/issues/items
+# (a todo is an issue there) with LLM_BRIDGE_SERVICE_PRINCIPAL_TOKEN as a bearer
+# header. The scheduler job sources a token file holding both.
 set -uo pipefail
+
+# The token is taken out of the environment before go test starts the real
+# claude binary, which has no business holding it.
+bridge_token="${LLM_BRIDGE_SERVICE_PRINCIPAL_TOKEN:-}"
+unset LLM_BRIDGE_SERVICE_PRINCIPAL_TOKEN
+headers="$(mktemp)"  # mode 600; curl reads the credential here, never from argv
+trap 'rm -f "$headers"' EXIT
+if [ -n "${LLM_BRIDGE_URL:-}" ]; then
+  if [ -z "$bridge_token" ]; then
+    echo "LLM_BRIDGE_URL is set, so LLM_BRIDGE_SERVICE_PRINCIPAL_TOKEN must be too" >&2; exit 1
+  fi
+  if [ -n "${NOTEBOARD_URL:-}" ]; then echo "set LLM_BRIDGE_URL or NOTEBOARD_URL, not both" >&2; exit 1; fi
+  todo_items_url="${LLM_BRIDGE_URL%/}/issues/items"
+  printf 'Authorization: Bearer %s\n' "$bridge_token" > "$headers"
+else
+  todo_items_url="${NOTEBOARD_URL:-http://localhost:8191}/api/items"
+fi
+unset bridge_token
 
 export PATH="$HOME/.local/share/mise/shims:$PATH"
 cd "$(dirname "$0")/.."
@@ -18,7 +41,6 @@ status=$?
 echo "$output"
 [ "$status" -eq 0 ] && exit 0
 
-NOTEBOARD_URL="${NOTEBOARD_URL:-http://localhost:8191}"
 payload="$(OUTPUT="$output" python3 -c 'import json,os
 out=os.environ["OUTPUT"]
 body=("The weekly live canary in llm-bridge-claudecode failed.\n\n"
@@ -29,14 +51,14 @@ body=("The weekly live canary in llm-bridge-claudecode failed.\n\n"
 "```\n"+out[-6000:]+"\n```\n")
 print(json.dumps({"type":"todo","title":"Claude Code notice-hold canary failed (llm-bridge-claudecode)",
 "tags":["claude-code-canary","llm-bridge-claudecode"],"priority":2,"body":body}))')"
-existing_id="$(curl -sf "$NOTEBOARD_URL/api/items?type=todo&status=open&tag=claude-code-canary&limit=5" | python3 -c 'import sys,json
+existing_id="$(curl -sf -H @"$headers" "$todo_items_url?type=todo&status=open&tag=claude-code-canary&limit=5" | python3 -c 'import sys,json
 items=json.load(sys.stdin); items=items if isinstance(items,list) else items.get("items",[])
 print(items[0]["id"] if items else "")')"
 if [ -n "$existing_id" ]; then
-  curl -sfS -X PATCH "$NOTEBOARD_URL/api/items/$existing_id" -H 'Content-Type: application/json' -d "$payload" >/dev/null \
+  curl -sfS -X PATCH "$todo_items_url/$existing_id" -H @"$headers" -H 'Content-Type: application/json' -d "$payload" >/dev/null \
     && echo "noteboard todo $existing_id rewritten" || echo "ERROR: could not rewrite noteboard todo $existing_id" >&2
 else
-  curl -sfS -X POST "$NOTEBOARD_URL/api/items" -H 'Content-Type: application/json' -d "$payload" \
+  curl -sfS -X POST "$todo_items_url" -H @"$headers" -H 'Content-Type: application/json' -d "$payload" \
     | python3 -c 'import sys,json; print("noteboard todo", json.load(sys.stdin)["id"], "filed")' \
     || echo "ERROR: could not file the noteboard todo" >&2
 fi
