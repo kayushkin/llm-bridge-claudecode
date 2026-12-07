@@ -1272,8 +1272,12 @@ func (h *Harness) handleSetModel(params SetModelParams) error {
 		return err
 	}
 	h.model = params.Model
-	// Claude Code resolves effort per model, so a new model can mean a new level.
-	return requestReportedEffort(h.proc)
+	// Claude Code resolves effort and the auto-compact threshold per model, so
+	// a new model can mean a new level and a new threshold.
+	if err := requestReportedEffort(h.proc); err != nil {
+		return err
+	}
+	return requestAutoCompactThreshold(h.proc)
 }
 
 // handleSetEffort changes a running session's reasoning effort through the
@@ -1511,6 +1515,14 @@ func (h *Harness) readStreamJSON(proc *CCProcess, events <-chan json.RawMessage)
 				}
 			}
 
+			if thresholdTokens, matched, err := reportedAutoCompactThreshold(raw); matched {
+				if err != nil {
+					log.Printf("[context-usage] ERROR: %v", err)
+				} else {
+					h.agg.SetAutoCompactThreshold(thresholdTokens)
+				}
+			}
+
 			translated := translateEvent(raw, h.currentSessionID(), &h.agg, h.tracker)
 			for _, ev := range translated {
 				h.emit(ev)
@@ -1545,6 +1557,9 @@ func (h *Harness) readStreamJSON(proc *CCProcess, events <-chan json.RawMessage)
 						if err := requestReportedEffort(proc); err != nil {
 							log.Printf("[session-info] ERROR: ask Claude Code for its effort: %v", err)
 						}
+						if err := requestAutoCompactThreshold(proc); err != nil {
+							log.Printf("[context-usage] ERROR: ask Claude Code for its auto-compact threshold: %v", err)
+						}
 					}
 				}
 
@@ -1555,6 +1570,14 @@ func (h *Harness) readStreamJSON(proc *CCProcess, events <-chan json.RawMessage)
 					h.flushRecoveredAssistant()
 					h.signalTurnEnd()
 					h.beginTurn()
+					// The threshold can move between turns (Claude Code sets its
+					// window from an experiment after the first call), so ask
+					// again; the answer rides on the next result.
+					if ev.Type == msg.EventResult && proc.Alive() {
+						if err := requestAutoCompactThreshold(proc); err != nil {
+							log.Printf("[context-usage] ERROR: ask Claude Code for its auto-compact threshold: %v", err)
+						}
+					}
 				}
 			}
 

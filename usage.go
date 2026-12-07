@@ -17,6 +17,18 @@ type UsageAggregator struct {
 	// is one turn's cost, so each result emits the difference. Not cleared by
 	// Reset, which runs between turns: it lives as long as the process does.
 	cumulativeCostUSD float64
+
+	// autoCompactThresholdTokens is the newest auto-compact threshold Claude
+	// Code reported through get_context_usage (reported_auto_compact.go), zero
+	// when it reported none or auto-compact is off. Like cumulativeCostUSD it
+	// is not cleared by Reset: it describes the process, not one turn.
+	autoCompactThresholdTokens int
+}
+
+// SetAutoCompactThreshold records the auto-compact threshold Claude Code
+// reported. Every later result carries it until the next report replaces it.
+func (a *UsageAggregator) SetAutoCompactThreshold(thresholdTokens int) {
+	a.autoCompactThresholdTokens = thresholdTokens
 }
 
 // ccAssistantUsage is the usage block inside a CC assistant message.
@@ -65,9 +77,9 @@ func (a *UsageAggregator) AddToolCall() {
 // The result event's own usage/modelUsage is the source of truth for aggregates.
 func (a *UsageAggregator) Finalize(raw json.RawMessage) (msg.TokenUsage, *msg.Cost) {
 	var result struct {
-		Usage      ccResultUsage                     `json:"usage"`
-		ModelUsage map[string]ccModelUsageEntry       `json:"modelUsage"`
-		TotalCost  float64                            `json:"total_cost_usd"`
+		Usage      ccResultUsage                `json:"usage"`
+		ModelUsage map[string]ccModelUsageEntry `json:"modelUsage"`
+		TotalCost  float64                      `json:"total_cost_usd"`
 	}
 	_ = json.Unmarshal(raw, &result)
 
@@ -96,6 +108,10 @@ func (a *UsageAggregator) Finalize(raw json.RawMessage) (msg.TokenUsage, *msg.Co
 		last := a.calls[n-1]
 		usage.ContextTokens = last.InputTokens + last.CacheReadTokens + last.CacheWriteTokens
 	}
+
+	// AutoCompactThresholdTokens: the result frame names none, so this is the
+	// newest get_context_usage answer (zero, so absent, until one arrives).
+	usage.AutoCompactThresholdTokens = a.autoCompactThresholdTokens
 
 	return usage, a.turnCost(result.TotalCost)
 }

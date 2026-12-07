@@ -87,12 +87,15 @@ func (c *capturedStdin) requests(t *testing.T) []ccControlRequest {
 	return out
 }
 
-// changeRequests drops the get_settings requests that follow a model or effort
-// change (reported_effort.go), leaving the requests that change something.
+// changeRequests drops the read-only requests that follow a model or effort
+// change — get_settings (reported_effort.go) and get_context_usage
+// (reported_auto_compact.go) — leaving the requests that change something.
 func changeRequests(reqs []ccControlRequest) []ccControlRequest {
 	var out []ccControlRequest
 	for _, req := range reqs {
-		if req.Request["subtype"] != "get_settings" {
+		switch req.Request["subtype"] {
+		case "get_settings", "get_context_usage":
+		default:
 			out = append(out, req)
 		}
 	}

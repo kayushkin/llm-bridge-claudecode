@@ -36,6 +36,10 @@ import (
 //	            A slow but demonstrably live turn.
 //	prompt    — announce, answer, and idle waiting for the next message, the
 //	            way a healthy `claude -p --input-format stream-json` sits.
+//	context-usage — read stdin a line at a time: answer each get_context_usage
+//	            control request with FAKECC_AUTO_COMPACT_THRESHOLD, skip any
+//	            other control request, and answer each user message with a
+//	            turn named r-answered.
 //
 // Every invocation appends its argv to FAKECC_ARGV_LOG, so a test can assert
 // what the harness asked for without reaching into the harness.
@@ -106,6 +110,21 @@ case "$FAKECC_MODE" in
     while IFS= read -r _line; do
       say answered-next
       endturn r-next
+    done
+    ;;
+  context-usage)
+    while IFS= read -r line; do
+      case "$line" in
+        *'"get_context_usage"'*)
+          request_id=$(printf '%s' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+          printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"autoCompactThreshold":%s,"isAutoCompactEnabled":true}}}\n' "$request_id" "$FAKECC_AUTO_COMPACT_THRESHOLD"
+          ;;
+        *'"control_request"'*) ;;
+        *)
+          say answered
+          endturn r-answered
+          ;;
+      esac
     done
     ;;
 esac
