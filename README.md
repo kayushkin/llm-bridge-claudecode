@@ -126,6 +126,7 @@ llm-bridge-claudecode/
 ├── discover.go          # `-discover` mode: list sessions from state.db (cold-imports disk sessions)
 ├── import_history.go    # `-import-history` mode: replay a CC session .jsonl as NDJSON
 ├── conversation_archive.go # `-conversation-status`, `-archive-candidates`, `-export-conversation`, `-remove-conversation`, `-restore-conversation`
+├── conversation_rebuild.go # `-rebuild-conversation`: write a transcript from the bridge's event log
 ├── scripts/             # smoke-telemetry.sh and other dev helpers
 ├── *_test.go            # Unit tests (translate, handler chain/blocks, process blocks, otel, rollout, state)
 ├── DESIGN.md            # Design notes
@@ -260,6 +261,7 @@ In addition to the JSON-RPC dispatch loop, the binary supports a few one-shot su
 | `-export-conversation <uuid>` | A pax tar on stdout of `<project folder>/<uuid>.jsonl` and every file under `<project folder>/<uuid>/`, named relative to the projects root, with nanosecond modification times. Fails on a link, or when the uuid is in two project folders. |
 | `-remove-conversation <uuid> -unchanged-since <time>` | Removes those files, `{"outcome":"removed","removed_files":N}`, unless one changed after the time: then `{"outcome":"changed_since_export","changed_files":[…]}` and nothing removed. |
 | `-restore-conversation <uuid>` | Reads that tar on stdin and puts the files back (0600, folders 0700, times kept, transcript last): `{"outcome":"restored","restored_files":N}`. Refuses a saved conversation and any entry of another shape, writing nothing. |
+| `-rebuild-conversation <uuid> -working-dir <dir>` | The last resort for a conversation no archive holds: reads the bridge session's events as NDJSON `msg.Event` lines on stdin and writes `<project folder for dir>/<uuid>.jsonl` from the stream-json lines they carry, `{"outcome":"rebuilt","messages":N}`. Refuses a saved conversation, and history it cannot rebuild whole (imported, pty, or recovered from telemetry). See `conversation_rebuild.go`. |
 
 The conversation commands find files only by walking `$CLAUDE_CONFIG_DIR/projects` (or `~/.claude/projects`), never through `state.db`, and every path they take or print is relative to it. Each writes JSON on stdout and exits 0, or one sentence on stderr and exits 2 for bad arguments, 1 for anything else.
 

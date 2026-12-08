@@ -264,7 +264,8 @@ func main() {
 	}
 
 	// Commands llm-bridge-server uses to archive old conversations and put
-	// them back before a resume. See conversation_archive.go.
+	// them back before a resume. See conversation_archive.go and, for
+	// -rebuild-conversation, conversation_rebuild.go.
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "-conversation-status":
@@ -277,6 +278,8 @@ func main() {
 			os.Exit(runRemoveConversation(os.Args[2:], os.Stdout, os.Stderr))
 		case "-restore-conversation":
 			os.Exit(runRestoreConversation(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+		case "-rebuild-conversation":
+			os.Exit(runRebuildConversation(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 		}
 	}
 
