@@ -125,6 +125,7 @@ llm-bridge-claudecode/
 ├── rollout.go           # Tails CC's per-session JSONL rollout for PTY-mode content events
 ├── discover.go          # `-discover` mode: list sessions from state.db (cold-imports disk sessions)
 ├── import_history.go    # `-import-history` mode: replay a CC session .jsonl as NDJSON
+├── conversation_archive.go # `-conversation-status`, `-archive-candidates`, `-export-conversation`, `-remove-conversation`, `-restore-conversation`
 ├── scripts/             # smoke-telemetry.sh and other dev helpers
 ├── *_test.go            # Unit tests (translate, handler chain/blocks, process blocks, otel, rollout, state)
 ├── DESIGN.md            # Design notes
@@ -254,6 +255,13 @@ In addition to the JSON-RPC dispatch loop, the binary supports a few one-shot su
 | `-discover [project]` | List known sessions as JSON. Source of truth is `state.db`; on-disk `~/.claude/projects/<project>/*.jsonl` files not yet in `state.db` are cold-imported as synthetic single-rollout sessions. `project` filters to one project dir. |
 | `-import-history <session_id> [path]` | Replay a CC session `.jsonl` as NDJSON `msg.Event` lines on stdout. If `path` is omitted, resolves `session_id` via `state.db` (latest rollout in the chain), falling back to a direct filesystem walk for a harness UUID. Exits 0 as a no-op when nothing resolves. |
 | `-otel-sidecar` | PTY-mode companion. Starts a standalone OTLP receiver + rollout tailer, prints the receiver URL on stdout line 1 (for `OTEL_EXPORTER_OTLP_ENDPOINT`), and POSTs translated events to `<LLMBRIDGE_BRIDGE_SERVER_URL>/sidecar/event/<bridge_id>`. Exits when its stdin closes. Spawned by bridge-server, not invoked by hand. |
+| `-conversation-status <uuid>` | `{"harness_session_id","saved"}`: whether a project folder under the projects root holds `<uuid>.jsonl`. |
+| `-archive-candidates <cutoff>` | NDJSON, one `{"harness_session_id","working_dir","newest_modification","total_bytes","file_count"}` per conversation whose every file was last modified before the RFC 3339 cutoff. |
+| `-export-conversation <uuid>` | A pax tar on stdout of `<project folder>/<uuid>.jsonl` and every file under `<project folder>/<uuid>/`, named relative to the projects root, with nanosecond modification times. Fails on a link, or when the uuid is in two project folders. |
+| `-remove-conversation <uuid> -unchanged-since <time>` | Removes those files, `{"outcome":"removed","removed_files":N}`, unless one changed after the time: then `{"outcome":"changed_since_export","changed_files":[…]}` and nothing removed. |
+| `-restore-conversation <uuid>` | Reads that tar on stdin and puts the files back (0600, folders 0700, times kept, transcript last): `{"outcome":"restored","restored_files":N}`. Refuses a saved conversation and any entry of another shape, writing nothing. |
+
+The conversation commands find files only by walking `$CLAUDE_CONFIG_DIR/projects` (or `~/.claude/projects`), never through `state.db`, and every path they take or print is relative to it. Each writes JSON on stdout and exits 0, or one sentence on stderr and exits 2 for bad arguments, 1 for anything else.
 
 ## Claude Code stdin Protocol (stream-json input)
 

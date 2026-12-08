@@ -263,6 +263,23 @@ func main() {
 		os.Exit(0)
 	}
 
+	// Commands llm-bridge-server uses to archive old conversations and put
+	// them back before a resume. See conversation_archive.go.
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "-conversation-status":
+			os.Exit(runConversationStatus(os.Args[2:], os.Stdout, os.Stderr))
+		case "-archive-candidates":
+			os.Exit(runArchiveCandidates(os.Args[2:], os.Stdout, os.Stderr))
+		case "-export-conversation":
+			os.Exit(runExportConversation(os.Args[2:], os.Stdout, os.Stderr))
+		case "-remove-conversation":
+			os.Exit(runRemoveConversation(os.Args[2:], os.Stdout, os.Stderr))
+		case "-restore-conversation":
+			os.Exit(runRestoreConversation(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+		}
+	}
+
 	log.SetOutput(os.Stderr)
 	log.SetPrefix("[llm-bridge-claudecode] ")
 

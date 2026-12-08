@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -123,9 +124,21 @@ func transcriptWorkingDir(st *State, uuid string) (string, bool) {
 	if p == "" {
 		return "", false
 	}
-	f, err := os.Open(p)
-	if err != nil {
+	dir, err := readRecordedWorkingDir(p)
+	if err != nil || dir == "" {
 		return "", false
+	}
+	return dir, true
+}
+
+// readRecordedWorkingDir returns the cwd Claude Code recorded on one of a
+// transcript's opening lines, or "" when none of them records one. Unlike
+// transcriptWorkingDir it reports a file it cannot read, and an opening line
+// past the scanner ceiling, as an error.
+func readRecordedWorkingDir(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
 	}
 	defer f.Close()
 
@@ -142,8 +155,11 @@ func transcriptWorkingDir(st *State, uuid string) (string, bool) {
 			continue
 		}
 		if row.Cwd != "" {
-			return row.Cwd, true
+			return row.Cwd, nil
 		}
 	}
-	return "", false
+	if err := sc.Err(); err != nil {
+		return "", fmt.Errorf("read %s: %w", path, err)
+	}
+	return "", nil
 }
