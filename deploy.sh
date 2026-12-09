@@ -187,7 +187,7 @@ echo "    $still_on_previous_binary; new spawns get $BUILD_REV"
 # runners kept an April build that passed --permission-mode bypass, which
 # Claude Code now refuses (todo 10e10d90). The shared script in
 # llm-bridge-runner cross-builds and publishes every wrapper (todo 919fa8b7).
-"$REPO_DIR/../llm-bridge-runner/scripts/publish-harness-wrapper.sh" "$BIN_NAME"
+"$REPO_DIR/../llm-bridge-server/runner/scripts/publish-harness-wrapper.sh" "$BIN_NAME"
 
 echo "==> Done."
 
