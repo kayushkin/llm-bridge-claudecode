@@ -25,10 +25,18 @@ package main
 // Schema conformance uses the CLI's own --json-schema flag, which is a
 // forced tool call underneath (stop_reason reports "tool_use"), satisfying
 // msg.OneShotRequest's hard-force requirement natively. The reply is still
-// validated as exactly one JSON object here: a reply truncated at the
-// output-token cap fails that validation loudly instead of parsing as a
-// shorter valid answer, and stop_reason is passed through so callers can
-// keep their max_tokens guards.
+// validated as exactly one JSON object here, so a reply cut off at the
+// output-token cap never parses as a shorter valid answer.
+//
+// A reply cut off at the cap is answered, not failed: exit 0 with
+// stop_reason "max_tokens" and neither parsed nor text, so the server can
+// tell "too long for the cap" from "the model call broke" and its callers'
+// truncation guards fire. The CLI reports the cap two ways, both handled in
+// answerFromClaudeEnvelope: is_error with "API Error: Claude's response
+// exceeded the N output token maximum" (measured 2026-12-12 with
+// --json-schema and CLAUDE_CODE_MAX_OUTPUT_TOKENS=300 on claude-haiku-5-5:
+// terminal_reason "api_error", stop_reason "stop_sequence"), or
+// stop_reason "max_tokens" on a reply that is not whole JSON.
 
 import (
 	"bytes"
@@ -39,6 +47,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -216,6 +225,31 @@ func runOneShot() int {
 		}
 	}
 
+	resp, failure := answerFromClaudeEnvelope(out, len(req.Schema) > 0, model)
+	if failure != "" {
+		writeOneShotError(failure)
+		return 1
+	}
+	resp.DurationMs = time.Since(start).Milliseconds()
+	json.NewEncoder(os.Stdout).Encode(resp)
+	return 0
+}
+
+// outputCapExceeded is how the CLI words a reply that ran past
+// CLAUDE_CODE_MAX_OUTPUT_TOKENS when it gives up on it: "API Error: Claude's
+// response exceeded the 300 output token maximum. To configure this
+// behavior, …".
+var outputCapExceeded = regexp.MustCompile(`response exceeded the \d+ output token maximum`)
+
+// stopReasonMaxTokens is the stop reason of a reply cut off at the
+// output-token cap, as msg.OneShotResponse carries it to the server.
+const stopReasonMaxTokens = "max_tokens"
+
+// answerFromClaudeEnvelope turns the CLI's --output-format json envelope into
+// the one-shot answer, or the failure to report. A reply cut off at the
+// output-token cap is an answer: stop_reason "max_tokens", no parsed, no
+// text.
+func answerFromClaudeEnvelope(out []byte, hasSchema bool, model string) (msg.OneShotResponse, string) {
 	var envelope struct {
 		IsError    bool   `json:"is_error"`
 		Result     string `json:"result"`
@@ -229,17 +263,10 @@ func runOneShot() int {
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(out, &envelope); err != nil {
-		writeOneShotError(fmt.Sprintf("decode claude envelope: %v (stdout: %s)", err, truncateForError(string(out))))
-		return 1
+		return msg.OneShotResponse{}, fmt.Sprintf("decode claude envelope: %v (stdout: %s)", err, truncateForError(string(out)))
 	}
-	if envelope.IsError {
-		writeOneShotError("claude reported an error: " + truncateForError(envelope.Result))
-		return 1
-	}
-
 	resp := msg.OneShotResponse{
 		StopReason: envelope.StopReason,
-		DurationMs: time.Since(start).Milliseconds(),
 		Model:      model,
 		Usage: msg.TokenUsage{
 			InputTokens:      envelope.Usage.InputTokens,
@@ -249,23 +276,28 @@ func runOneShot() int {
 			CacheWriteTokens: envelope.Usage.CacheCreationInputTokens,
 		},
 	}
-
-	if len(req.Schema) > 0 {
-		parsed, err := extractJSONObject(envelope.Result)
-		if err != nil {
-			// Includes the truncated-reply case: a reply cut off at the
-			// output-token cap is invalid JSON and lands here, loudly.
-			writeOneShotError(fmt.Sprintf("reply is not the requested JSON (stop_reason=%q): %v (reply: %s)",
-				envelope.StopReason, err, truncateForError(envelope.Result)))
-			return 1
+	cutOff := resp
+	cutOff.StopReason = stopReasonMaxTokens
+	if envelope.IsError {
+		if outputCapExceeded.MatchString(envelope.Result) {
+			return cutOff, ""
 		}
-		resp.Parsed = parsed
-	} else {
-		resp.Text = envelope.Result
+		return msg.OneShotResponse{}, "claude reported an error: " + truncateForError(envelope.Result)
 	}
-
-	json.NewEncoder(os.Stdout).Encode(resp)
-	return 0
+	if !hasSchema {
+		resp.Text = envelope.Result
+		return resp, ""
+	}
+	parsed, err := extractJSONObject(envelope.Result)
+	switch {
+	case err != nil && envelope.StopReason == stopReasonMaxTokens:
+		return cutOff, ""
+	case err != nil:
+		return msg.OneShotResponse{}, fmt.Sprintf("reply is not the requested JSON (stop_reason=%q): %v (reply: %s)",
+			envelope.StopReason, err, truncateForError(envelope.Result))
+	}
+	resp.Parsed = parsed
+	return resp, ""
 }
 
 // extractJSONObject returns the reply as raw JSON, tolerating exactly one
