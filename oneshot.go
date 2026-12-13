@@ -214,6 +214,14 @@ func runOneShot() int {
 			writeOneShotError(fmt.Sprintf("claude -p exceeded %s", oneShotTimeout))
 			return 1
 		}
+		// The CLI exits 1 when it gives up on a reply past the output cap,
+		// with its envelope on stdout (measured 2026-12-12). That one case is
+		// an answer; every other non-zero exit stays a failure.
+		if resp, cutOff := cutOffAnswerOfFailedRun(out, len(req.Images) > 0, len(req.Schema) > 0, model); cutOff {
+			resp.DurationMs = time.Since(start).Milliseconds()
+			json.NewEncoder(os.Stdout).Encode(resp)
+			return 0
+		}
 		writeOneShotError(fmt.Sprintf("claude -p: %v%s (stdout: %s)", err, detail, truncateForError(string(out))))
 		return 1
 	}
@@ -233,6 +241,24 @@ func runOneShot() int {
 	resp.DurationMs = time.Since(start).Milliseconds()
 	json.NewEncoder(os.Stdout).Encode(resp)
 	return 0
+}
+
+// cutOffAnswerOfFailedRun reads the stdout of a claude -p that exited
+// non-zero, and answers only when it is the envelope of a reply cut off at the
+// output cap.
+func cutOffAnswerOfFailedRun(out []byte, streamed, hasSchema bool, model string) (msg.OneShotResponse, bool) {
+	if streamed {
+		result, err := oneShotStreamResult(out)
+		if err != nil {
+			return msg.OneShotResponse{}, false
+		}
+		out = result
+	}
+	resp, failure := answerFromClaudeEnvelope(out, hasSchema, model)
+	if failure != "" || resp.StopReason != stopReasonMaxTokens || len(resp.Parsed) != 0 || resp.Text != "" {
+		return msg.OneShotResponse{}, false
+	}
+	return resp, true
 }
 
 // outputCapExceeded is how the CLI words a reply that ran past
