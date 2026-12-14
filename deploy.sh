@@ -192,4 +192,6 @@ echo "    $still_on_previous_binary; new spawns get $BUILD_REV"
 echo "==> Done."
 
 # Last act: write this deploy to repo-store's ledger, so the next agent sees what is live.
-( cd "$(dirname "$0")" && "$HOME/bin/deploy-gate" record )
+# Pass the revision read from the binary built above, so the row names what went
+# out rather than the commit the check saw.
+( cd "$(dirname "$0")" && DEPLOY_GATE_BUILT_REVISION="$BUILD_REV" "$HOME/bin/deploy-gate" record )
