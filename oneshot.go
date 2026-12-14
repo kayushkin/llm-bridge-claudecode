@@ -169,6 +169,9 @@ func runOneShot() int {
 	if model != "" {
 		args = append(args, "--model", model)
 	}
+	if req.Effort != "" {
+		args = append(args, "--effort", req.Effort)
+	}
 	if req.SystemPrompt != "" {
 		// Full replacement, not --append-system-prompt: a classifier wants
 		// its own instructions, not Claude Code's agentic preamble.
