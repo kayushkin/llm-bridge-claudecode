@@ -82,6 +82,54 @@ func TestSubagentKeepsUserTextThatIsNotItsPrompt(t *testing.T) {
 	}
 }
 
+func TestMessageToAWorkingSubagentIsRecordedOnce(t *testing.T) {
+	const (
+		sent          = `{"type":"assistant","message":{"id":"msg_send","role":"assistant","content":[{"type":"tool_use","id":"toolu_send","name":"SendMessage","input":{"to":"task-back","message":"Look at the end too."}}]},"parent_tool_use_id":null,"session_id":"s1"}`
+		queued        = `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_send","content":"queued"}]},"parent_tool_use_id":null,"tool_use_result":{"success":true,"queuedForAgent":true,"pin":{"id":"task-back"}},"session_id":"s1"}`
+		resumedAtOnce = `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_send","content":"resuming"}]},"parent_tool_use_id":null,"tool_use_result":{"success":true,"resumedAgentId":"task-back","pin":{"id":"task-back"}},"session_id":"s1"}`
+	)
+	// startedAgain is what follows when the subagent finished before a tool
+	// round could deliver the message.
+	startedAgain := strings.Replace(backgroundStarted, "Watch the log.", "Look at the end too.", 1)
+	startedByTheCall := strings.Replace(startedAgain, "toolu_back", "toolu_send", 1)
+	first := recordedPrompt{"toolu_back", "Watch the log."}
+	for name, test := range map[string]struct {
+		lines []string
+		want  []recordedPrompt
+	}{
+		"delivered while it works": {
+			[]string{backgroundStarted, sent, queued},
+			[]recordedPrompt{first, {"toolu_back", "Look at the end too."}},
+		},
+		"queued, then started again with it": {
+			[]string{backgroundStarted, sent, queued, startedAgain},
+			[]recordedPrompt{first, {"toolu_back", "Look at the end too."}},
+		},
+		"queued, then the same words sent again once it had finished": {
+			[]string{backgroundStarted, sent, queued, startedByTheCall},
+			[]recordedPrompt{first, {"toolu_back", "Look at the end too."}, {"toolu_send", "Look at the end too."}},
+		},
+		"sent to a finished one, which it starts": {
+			[]string{backgroundStarted, sent, startedByTheCall, resumedAtOnce},
+			[]recordedPrompt{first, {"toolu_send", "Look at the end too."}},
+		},
+		"queued for an agent that is no subagent of this session": {
+			[]string{sent, queued},
+			nil,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var stream subagentStream
+			if got := promptsIn(completeLines(&stream, &UsageAggregator{}, test.lines...)); !slices.Equal(got, test.want) {
+				t.Errorf("prompts = %q, want %q", got, test.want)
+			}
+			if len(stream.messageOfCall) != 0 {
+				t.Errorf("%d answered SendMessage calls still remembered, want 0", len(stream.messageOfCall))
+			}
+		})
+	}
+}
+
 func TestSubagentCallIsNamedByItsRequest(t *testing.T) {
 	var stream subagentStream
 	completeLines(&stream, &UsageAggregator{}, parentText, foregroundStarted, foregroundText, foregroundTool)
