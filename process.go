@@ -115,7 +115,7 @@ func spawnClaudeCode(cfg *Config, sessionID string, allowedTools []string, otelR
 		cmd.Dir = cfg.WorkDir
 	}
 
-	env := cmd.Environ()
+	env := append(cmd.Environ(), forwardSubagentTextEnvironment)
 	if cfg.APIKey != "" {
 		env = append(env, "ANTHROPIC_API_KEY="+cfg.APIKey)
 	}

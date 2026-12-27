@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -257,12 +259,15 @@ func (r *OTelReceiver) dispatchLogRecord(lr otlpLogRecord) {
 		if ev, ok := translateAssistantResponse(attrs, ts); ok {
 			r.emit(ev)
 		}
-	case "claude_code.mcp_server_connection", "claude_code.at_mention", "claude_code.skill_activated", "claude_code.auth":
+	case "claude_code.mcp_server_connection", "claude_code.at_mention", "claude_code.skill_activated", "claude_code.auth",
+		"claude_code.plugin_loaded":
 		// Status/lifecycle signals with no consumer today. Named explicitly so
 		// the default branch below stays a real "we've never seen this" alarm
 		// rather than routine noise.
 	default:
-		log.Printf("[otel] unhandled event.name=%q attrs=%v", name, attrs)
+		// The attributes' names only: their values include the account's email
+		// and ids, which have no place in a log.
+		log.Printf("[otel] unhandled event.name=%q attributes=%v", name, slices.Sorted(maps.Keys(attrs)))
 	}
 }
 

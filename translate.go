@@ -103,8 +103,9 @@ func translateEvent(raw json.RawMessage, sessionID string, agg *UsageAggregator,
 	// leaves it null and so stays on the parent, which is right: the parent is
 	// the one narrating that it spawned a task.
 	//
-	// How much a subagent contributes is flag-dependent — under these flags it
-	// is one `user` frame; see the `case "user"` branch below.
+	// A subagent contributes its text, thinking, tool calls and tool results,
+	// because spawnClaudeCode sets forwardSubagentTextEnvironment. Its prompt
+	// and the price of its calls come from elsewhere: see subagentStream.
 	if ev.ParentToolUseID != "" {
 		for i := range out {
 			out[i].HarnessParentID = ev.ParentToolUseID
@@ -158,7 +159,9 @@ func translateEventByType(ev ccStreamEvent, sid string, raw json.RawMessage, agg
 //   - A subagent's prompt: a frame WITH parent_tool_use_id whose content is
 //     text. That text is the instructions handed to the Task subagent, so it
 //     becomes a user_message on the subagent's own session once bridge-server
-//     routes it there by parent_tool_use_id.
+//     routes it there by parent_tool_use_id. Claude Code writes it for a
+//     foreground subagent only; subagentStream has the prompt already by then
+//     and drops this copy.
 //   - An echo of the operator's own message (e.g. the interrupt synthetic):
 //     text with no parent_tool_use_id. Already recorded when it was sent, so
 //     it is skipped.
@@ -461,6 +464,7 @@ func translateSystem(ev ccStreamEvent, sid string, raw json.RawMessage) []msg.Ev
 			Description  string `json:"description"`
 			TaskType     string `json:"task_type"`
 			SubagentType string `json:"subagent_type"`
+			ParentTaskID string `json:"parent_task_id"`
 		}
 		_ = json.Unmarshal(raw, &ts)
 		// task_started is the ONLY frame that says what kind of task this is.
@@ -476,6 +480,7 @@ func translateSystem(ev ccStreamEvent, sid string, raw json.RawMessage) []msg.Ev
 				Description:  ts.Description,
 				TaskType:     ts.TaskType,
 				SubagentType: ts.SubagentType,
+				ParentTaskID: ts.ParentTaskID,
 			}
 		}))
 
@@ -696,7 +701,14 @@ func translateAssistant(ev ccStreamEvent, sid string, raw json.RawMessage, agg *
 		return nil
 	}
 
-	agg.AddAPICall(am.Usage)
+	// The aggregator describes this session's own calls: its newest one is the
+	// context reading the turn's result carries. A subagent has a context of
+	// its own, and counted here its last call became the parent's reading
+	// whenever it was the last to speak before the parent's result.
+	ofSubagent := ev.ParentToolUseID != ""
+	if !ofSubagent {
+		agg.AddAPICall(am.Usage)
+	}
 
 	// blockMessageID is what we put in BlockEvent.MessageID and
 	// ToolCall/ToolResult.MessageID. With the Tracker (Phase III.B), this
@@ -764,7 +776,9 @@ func translateAssistant(ev ccStreamEvent, sid string, raw json.RawMessage, agg *
 			}))
 
 		case "tool_use":
-			agg.AddToolCall()
+			if !ofSubagent {
+				agg.AddToolCall()
+			}
 			events = append(events, makeEvent(sid, msg.EventToolCall, raw, func(e *msg.Event) {
 				stamp(e)
 				e.ToolCall = &msg.ToolCallEvent{

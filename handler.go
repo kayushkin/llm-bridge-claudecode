@@ -226,9 +226,12 @@ type Harness struct {
 	pendingIntent string // 'start' | 'fork' (children 2 + 4)
 	pendingParent string // parent harness id when intent='fork'
 
-	agg    UsageAggregator
-	ctx    context.Context
-	cancel context.CancelFunc
+	agg UsageAggregator
+	// subagents completes the events of the subagents Claude Code runs inside
+	// this process. See subagent_stream.go.
+	subagents subagentStream
+	ctx       context.Context
+	cancel    context.CancelFunc
 
 	// Assistant-text recovery. In -p mode each model text segment arrives on
 	// both stream-json (authoritative) and OTel (source=otel copy). emit
@@ -441,8 +444,12 @@ func recoverOrphansOnBoot(s *State) error {
 // double-render; everything else is forwarded unchanged.
 func (h *Harness) emit(e msg.Event) {
 	h.markActivity()
+	h.subagents.nameSubagentOfCall(&e)
 
-	if isAssistantTextEvent(e) {
+	// A subagent's text is not part of the turn being recovered: counted, a
+	// subagent's "Done." would vouch for a "Done." of the parent's that
+	// stream-json dropped.
+	if isAssistantTextEvent(e) && e.HarnessParentID == "" {
 		if isOTelSourced(e) {
 			// -p mode: the authoritative copy of this segment also arrives on
 			// stream-json. Buffer this one; flushRecoveredAssistant decides at
@@ -1523,7 +1530,7 @@ func (h *Harness) readStreamJSON(proc *CCProcess, events <-chan json.RawMessage)
 				}
 			}
 
-			translated := translateEvent(raw, h.currentSessionID(), &h.agg, h.tracker)
+			translated := h.subagents.complete(raw, translateEvent(raw, h.currentSessionID(), &h.agg, h.tracker))
 			for _, ev := range translated {
 				h.emit(ev)
 
