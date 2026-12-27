@@ -69,6 +69,16 @@ func (r *OTelReceiver) EndpointURL() string {
 	return fmt.Sprintf("http://127.0.0.1:%d", addr.Port)
 }
 
+// otelLogsExportIntervalMilliseconds is how long CC gathers log records before
+// it sends them. A turn CC starts by itself, such as on a finished background
+// agent, is reported only here, so this must be shorter than the shortest
+// turn: at 1000 the report of one such turn in eight arrived after its answer
+// (measured 2026-12-26; the shortest turn took 670 ms). It must also leave time
+// for the frames of a response, which arrive on stdout, to come before the
+// record that prices it, because they say which subagent it was made for:
+// that gap was under 10 ms for 99 calls in 100, and 172 ms at most.
+const otelLogsExportIntervalMilliseconds = 250
+
 // Env returns the environment variable assignments CC needs to export
 // telemetry to this receiver. Appended to cmd.Env by spawnClaudeCode.
 func (r *OTelReceiver) Env() []string {
@@ -79,7 +89,7 @@ func (r *OTelReceiver) Env() []string {
 		"OTEL_EXPORTER_OTLP_PROTOCOL=http/json",
 		"OTEL_EXPORTER_OTLP_ENDPOINT=" + r.EndpointURL(),
 		"OTEL_METRIC_EXPORT_INTERVAL=1000",
-		"OTEL_LOGS_EXPORT_INTERVAL=1000",
+		fmt.Sprintf("OTEL_LOGS_EXPORT_INTERVAL=%d", otelLogsExportIntervalMilliseconds),
 		"OTEL_LOG_USER_PROMPTS=1",
 		// Without this the `response` attribute on every assistant_response is
 		// the literal string "<REDACTED>" (measured 2026-09-03), and the

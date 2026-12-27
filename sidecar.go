@@ -102,8 +102,9 @@ func runOTelSidecar() {
 		fmt.Fprintf(os.Stderr, "otel-sidecar: got signal %v, draining\n", sig)
 	}
 
-	// OTel exporter batches with the configured interval (1s in our env).
-	// Wait ~2x that so trailing batches land before we close the listener.
+	// CC sends its metrics every second and its logs more often
+	// (otelLogsExportIntervalMilliseconds). Wait for two of the longer, so
+	// trailing batches land before we close the listener.
 	time.Sleep(2 * time.Second)
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()

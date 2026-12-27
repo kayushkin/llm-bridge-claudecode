@@ -165,7 +165,7 @@ func spawnClaudeCode(cfg *Config, sessionID string, allowedTools []string, otelR
 	// p.err is assigned before the close so a reader that saw done closed
 	// sees the exit error too — the contract Err documents.
 	//
-	// The OTel exporter batches with a 1s interval, so the receiver still
+	// The OTel exporter sends in batches, metrics once a second, so the receiver still
 	// gets a short flush window after the subprocess exits before it is
 	// torn down; trailing batches land as EventAPICall msg.Events rather
 	// than getting dropped. Nothing waits on this goroutine, so the wait

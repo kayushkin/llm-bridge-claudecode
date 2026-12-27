@@ -121,7 +121,7 @@ func TestAliveGoesFalseWhenTheProcessDies(t *testing.T) {
 
 // TestDoneClosesBeforeTheTelemetryFlush pins the other half of the split, and
 // is what stops the fix being "delete the sleep". The flush window still has to
-// happen — CC's exporter batches on a 1s interval, and trailing batches are the
+// happen — CC's exporter sends in batches, and trailing batches are the
 // auxiliary API calls stream-json never shows — so the receiver must still be
 // answering after Done is closed.
 func TestDoneClosesBeforeTheTelemetryFlush(t *testing.T) {
