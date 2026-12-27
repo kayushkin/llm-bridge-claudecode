@@ -42,6 +42,9 @@ type ccUserMessage struct {
 	Message         ccMessage  `json:"message"`
 	SessionID       string     `json:"session_id"`
 	ParentToolUseID *string    `json:"parent_tool_use_id"`
+	// ShouldQuery set to false has Claude Code save the message in the
+	// conversation without calling the model. Absent means true.
+	ShouldQuery *bool `json:"shouldQuery,omitempty"`
 }
 
 type ccMessage struct {
@@ -191,6 +194,17 @@ func spawnClaudeCode(cfg *Config, sessionID string, allowedTools []string, otelR
 func (p *CCProcess) WriteMessage(content string) error {
 	return p.WriteMessageBlocks([]msg.ContentBlock{
 		{Type: msg.BlockText, Text: &msg.TextBlock{Text: content}},
+	})
+}
+
+// WriteMessageWithoutTurn puts a text-only user message into the conversation
+// without starting a turn.
+func (p *CCProcess) WriteMessageWithoutTurn(content string) error {
+	shouldQuery := false
+	return p.writeJSON(ccUserMessage{
+		Type:        "user",
+		Message:     ccMessage{Role: "user", Content: []ccContentBlock{{Type: "text", Text: content}}},
+		ShouldQuery: &shouldQuery,
 	})
 }
 

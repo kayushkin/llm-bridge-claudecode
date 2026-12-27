@@ -86,6 +86,10 @@ type StartParams struct {
 	AutoApprove  *bool              `json:"auto_approve,omitempty"`  // nil = true (default), false = restricted mode
 	AllowedTools []string           `json:"allowed_tools,omitempty"` // tools to allow when auto_approve is false
 	WorkDir      string             `json:"work_dir,omitempty"`      // working directory for resumed sessions
+	// MissedMessages is what the chat said elsewhere while the conversation
+	// being resumed was away. It goes into the conversation before anything
+	// else, without a turn. See missed_messages.go.
+	MissedMessages string `json:"missed_messages,omitempty"`
 
 	// Claude Code CLI flags (start-time)
 	Model              string   `json:"model,omitempty"`                // --model: the model this session runs on; overrides the CLAUDE_MODEL default
@@ -204,6 +208,9 @@ type Harness struct {
 	// watchdog. Read these, never params, when building the spawn args.
 	settings       string
 	permissionMode string
+
+	// missed is the start's missed_messages. See missed_messages.go.
+	missed missedMessages
 
 	// state is the per-bridge persistent chain (sessions/rollouts/wal).
 	// Opened once at boot via openStateAndRecover.
@@ -444,6 +451,9 @@ func recoverOrphansOnBoot(s *State) error {
 // double-render; everything else is forwarded unchanged.
 func (h *Harness) emit(e msg.Event) {
 	h.markActivity()
+	if h.missed.isTelemetryCopy(e) {
+		return
+	}
 	h.subagents.nameSubagentOfCall(&e)
 
 	// A subagent's text is not part of the turn being recovered: counted, a
@@ -784,6 +794,9 @@ func (h *Harness) handleStart(params StartParams) error {
 	if params.PermissionMode != "" {
 		h.permissionMode = params.PermissionMode
 	}
+	if params.MissedMessages != "" {
+		h.missed.set(params.MissedMessages)
+	}
 
 	var extraArgs []string
 
@@ -1100,6 +1113,12 @@ func (h *Harness) handleStart(params StartParams) error {
 	// starts on its own with nothing on stdin.
 	h.events = proc.ReadEvents(h.ctx)
 	go h.readStreamJSON(proc, h.events)
+
+	if missed := h.missed.untold(); missed != "" {
+		if err := proc.WriteMessageWithoutTurn(missed); err != nil {
+			return fmt.Errorf("write the messages the conversation missed: %w", err)
+		}
+	}
 
 	// Send the initial user message — either as plain text (Prompt) or as a
 	// canonical content-block array (Blocks). Mutual-exclusion was checked
@@ -1527,6 +1546,19 @@ func (h *Harness) readStreamJSON(proc *CCProcess, events <-chan json.RawMessage)
 					log.Printf("[context-usage] ERROR: %v", err)
 				} else {
 					h.agg.SetAutoCompactThreshold(thresholdTokens)
+				}
+			}
+
+			if told, nothingElse := h.missed.readBy(raw); told {
+				h.emit(msg.Event{
+					Type:      msg.EventSystem,
+					Harness:   harness,
+					Timestamp: time.Now(),
+					System: &msg.SystemEvent{Subtype: msg.SystemSubtypeMissedMessagesTold,
+						Message: "The resumed conversation has the messages it missed."},
+				})
+				if nothingElse {
+					continue
 				}
 			}
 

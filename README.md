@@ -655,7 +655,7 @@ Per-session flags wired through `StartParams` (each is added only when the corre
 | `--name <name>` | `display_name` (path-like values are skipped) |
 | `--model <model>` | env `CLAUDE_MODEL` |
 | `--system-prompt <p>` | `system_prompt` |
-| `--append-system-prompt <p>` | `append_system_prompt` |
+| `--append-system-prompt <p>` | `append_system_prompt` (kept from a conversation's first start; Claude Code ignores it on a resume) |
 | `--add-dir <dir>` (repeatable) | `add_dirs` |
 | `--mcp-config <path>` | `mcp_config` |
 | `--strict-mcp-config` | `strict_mcp_config` |
@@ -685,6 +685,8 @@ Per-session flags wired through `StartParams` (each is added only when the corre
 | `--from-pr <ref>` | `from_pr` |
 | `--debug [filter]` | `debug` |
 | `--debug-file <path>` | `debug_file` |
+
+`missed_messages` is a start field with no flag: text a resumed conversation reads before anything else, without a turn. Claude Code ignores a new system prompt on a resume, so this is the way to tell a conversation what happened while it was away. The bridge gets a `missed_messages_told` system event once Claude Code has read it. See `missed_messages.go`.
 
 ### Wiring a new Claude Code flag
 
