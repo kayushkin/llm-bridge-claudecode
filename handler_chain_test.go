@@ -80,7 +80,7 @@ func TestRecordChainOnInit_StartHappyPath(t *testing.T) {
 	h := newTestHarness(t, "bsid-1")
 	stageStart(t, h)
 
-	h.recordChainOnInit("uuid-a", "/tmp/a.jsonl")
+	h.recordChainOnInit("uuid-a", transcriptAt("/tmp/a.jsonl"))
 
 	pending, err := h.state.ListPendingWAL()
 	if err != nil {
@@ -123,7 +123,7 @@ func TestRecordChainOnInit_ResumeSameUUIDTouchesUpdatedAt(t *testing.T) {
 
 	// Seed: a prior cold-start landed.
 	stageStart(t, h)
-	h.recordChainOnInit("uuid-a", "/tmp/a.jsonl")
+	h.recordChainOnInit("uuid-a", transcriptAt("/tmp/a.jsonl"))
 
 	pre, err := h.state.GetSession("bsid-1")
 	if err != nil {
@@ -143,7 +143,7 @@ func TestRecordChainOnInit_ResumeSameUUIDTouchesUpdatedAt(t *testing.T) {
 	// Resume returns the same UUID — the expected case under current CC
 	// semantics. State must touch updated_at but NOT add a rollout.
 	stageResume(h, "uuid-a")
-	h.recordChainOnInit("uuid-a", "/tmp/a.jsonl")
+	h.recordChainOnInit("uuid-a", transcriptAt("/tmp/a.jsonl"))
 
 	rs, err := h.state.ListRollouts("bsid-1")
 	if err != nil {
@@ -186,11 +186,11 @@ func TestRecordChainOnInit_ResumeRotatedUUIDInsertsResumeRollout(t *testing.T) {
 
 	// Seed cold start with uuid-a.
 	stageStart(t, h)
-	h.recordChainOnInit("uuid-a", "/tmp/a.jsonl")
+	h.recordChainOnInit("uuid-a", transcriptAt("/tmp/a.jsonl"))
 
 	// Resume but CC unexpectedly returns a new UUID.
 	stageResume(h, "uuid-a")
-	h.recordChainOnInit("uuid-b", "/tmp/b.jsonl")
+	h.recordChainOnInit("uuid-b", transcriptAt("/tmp/b.jsonl"))
 
 	rs, err := h.state.ListRollouts("bsid-1")
 	if err != nil {
@@ -224,7 +224,7 @@ func TestRecordChainOnInit_ResumeRotatedUUIDInsertsResumeRollout(t *testing.T) {
 func TestRecordChainOnInit_NoPendingIntentIsNoOp(t *testing.T) {
 	h := newTestHarness(t, "bsid-1")
 
-	h.recordChainOnInit("uuid-a", "/tmp/a.jsonl")
+	h.recordChainOnInit("uuid-a", transcriptAt("/tmp/a.jsonl"))
 
 	rs, err := h.state.ListRollouts("bsid-1")
 	if err != nil {
@@ -248,11 +248,11 @@ func TestRecordChainOnInit_ForkAppendsRollout(t *testing.T) {
 
 	// Seed a cold-start so the chain has [start@uuid-a].
 	stageStart(t, h)
-	h.recordChainOnInit("uuid-a", "/tmp/a.jsonl")
+	h.recordChainOnInit("uuid-a", transcriptAt("/tmp/a.jsonl"))
 
 	// Fork from uuid-a; CC mints uuid-b.
 	stageFork(t, h, "uuid-a")
-	h.recordChainOnInit("uuid-b", "/tmp/b.jsonl")
+	h.recordChainOnInit("uuid-b", transcriptAt("/tmp/b.jsonl"))
 
 	rs, err := h.state.ListRollouts("bsid-1")
 	if err != nil {
@@ -296,7 +296,7 @@ func TestForkCrashBeforeInitOrphansWAL(t *testing.T) {
 
 	// Cold-start landed in a previous bridge process.
 	stageStart(t, h)
-	h.recordChainOnInit("uuid-a", "/tmp/a.jsonl")
+	h.recordChainOnInit("uuid-a", transcriptAt("/tmp/a.jsonl"))
 
 	// Stage a fork, then "crash" — drop the harness without ever calling
 	// recordChainOnInit. The pending WAL row stays in state.db.
@@ -387,7 +387,7 @@ func TestRecordChainOnInit_ResumeWithEmptyParentTouchesOnly(t *testing.T) {
 	}
 
 	stageResume(h, "")
-	h.recordChainOnInit("uuid-a", "/tmp/a.jsonl")
+	h.recordChainOnInit("uuid-a", transcriptAt("/tmp/a.jsonl"))
 
 	rs, err := h.state.ListRollouts("bsid-1")
 	if err != nil {
@@ -402,5 +402,27 @@ func TestRecordChainOnInit_ResumeWithEmptyParentTouchesOnly(t *testing.T) {
 	}
 	if row.CurrentHarnessID != "uuid-a" {
 		t.Fatalf("current_harness_id should remain uuid-a, got %q", row.CurrentHarnessID)
+	}
+}
+
+// transcriptAt answers every lookup of a transcript with path.
+func transcriptAt(path string) func(string) string { return func(string) string { return path } }
+
+// Claude Code sends an init at the start of every turn, and the reply's words
+// wait behind it, so only one that records something may look on the disk.
+func TestOnlyAnInitThatRecordsARolloutLooksForItsTranscript(t *testing.T) {
+	h := newTestHarness(t, "bsid-look")
+	stageStart(t, h)
+	looked := 0
+	look := func(string) string { looked++; return "/tmp/a.jsonl" }
+	h.recordChainOnInit("uuid-a", look)
+	if looked != 1 {
+		t.Fatalf("the first init looked %d times, want 1", looked)
+	}
+	for range 3 {
+		h.recordChainOnInit("uuid-a", look)
+	}
+	if looked != 1 {
+		t.Errorf("later turns' inits looked again: %d times in all, want 1", looked)
 	}
 }

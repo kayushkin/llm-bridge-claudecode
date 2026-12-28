@@ -360,10 +360,11 @@ func (h *Harness) nextSequence() int {
 //     UUID), insert a kind='resume' rollout row + UpsertSession with the
 //     new id.
 //
-// Any pending state is cleared before returning. The caller supplies
-// rolloutPath so tests can pass an empty string without touching the
-// filesystem.
-func (h *Harness) recordChainOnInit(newHarnessID, rolloutPath string) {
+// Any pending state is cleared before returning. Claude Code sends an init at
+// the start of every turn, and only the first after a start, fork or resume
+// has anything to record, so rolloutPathOf is called only when a rollout row
+// is written: the output loop waits here, and the reply's words behind it.
+func (h *Harness) recordChainOnInit(newHarnessID string, rolloutPathOf func(uuid string) string) {
 	if h.state == nil || h.bridgeSessionID == "" {
 		return
 	}
@@ -381,6 +382,7 @@ func (h *Harness) recordChainOnInit(newHarnessID, rolloutPath string) {
 		if walID == 0 {
 			return
 		}
+		rolloutPath := rolloutPathOf(newHarnessID)
 		seq := h.nextSequence()
 		if cErr := h.state.CommitWAL(walID, newHarnessID, rolloutPath); cErr != nil {
 			log.Printf("[harness] commit WAL: %v", cErr)
@@ -418,7 +420,7 @@ func (h *Harness) recordChainOnInit(newHarnessID, rolloutPath string) {
 		if iErr := h.state.InsertRollout(RolloutRow{
 			HarnessSessionID: newHarnessID,
 			BridgeSessionID:  h.bridgeSessionID,
-			RolloutPath:      rolloutPath,
+			RolloutPath:      rolloutPathOf(newHarnessID),
 			Sequence:         seq,
 			ParentHarnessID:  parent,
 			Kind:             "resume",
@@ -1600,7 +1602,7 @@ func (h *Harness) readStreamJSON(proc *CCProcess, events <-chan json.RawMessage)
 						// the pending WAL and write a rollout row; resume bumps
 						// sessions.updated_at (and writes a kind='resume'
 						// rollout if CC unexpectedly rotated the UUID).
-						h.recordChainOnInit(init.SessionID, findRolloutForUUID(init.SessionID))
+						h.recordChainOnInit(init.SessionID, findRolloutForUUID)
 					}
 					if info := parseInitInfo(raw); info != nil {
 						info.SystemPrompt = h.systemPrompt

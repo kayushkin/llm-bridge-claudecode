@@ -492,28 +492,33 @@ func readTranscriptWorkingDirectory(path string) string {
 	return ""
 }
 
-// findRolloutForUUID does a best-effort scan of <projectsRoot()>/*/<uuid>.jsonl
-// for a file matching the given Claude Code session UUID. Returns "" if not
-// found — caller treats that as "rollout file not yet on disk" and proceeds
-// without the path. The path can be backfilled later by re-globbing.
+// findRolloutForUUID looks for <projectsRoot()>/*/<uuid>.jsonl, the transcript
+// of the given Claude Code session. Returns "" if not found — caller treats
+// that as "rollout file not yet on disk" and proceeds without the path. The
+// path can be backfilled later by looking again.
+//
+// It asks once in each project folder and never lists what is in one. Walking
+// the whole tree (15,000 files on one host) took 0.3 s with the folders in
+// memory and over 5 s with a busy disk.
 func findRolloutForUUID(uuid string) string {
 	if uuid == "" {
 		return ""
 	}
 	projectsDir := projectsRoot()
-	target := uuid + ".jsonl"
-	var found string
-	_ = filepath.WalkDir(projectsDir, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return nil
+	projects, err := os.ReadDir(projectsDir)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			log.Printf("findRolloutForUUID: list %s: %v; reporting no transcript for %s", projectsDir, err, uuid)
 		}
-		if d.Name() == target {
-			found = path
-			return filepath.SkipAll
+		return ""
+	}
+	for _, project := range projects {
+		path := filepath.Join(projectsDir, project.Name(), uuid+".jsonl")
+		if info, err := os.Stat(path); err == nil && !info.IsDir() {
+			return path
 		}
-		return nil
-	})
-	return found
+	}
+	return ""
 }
 
 // pathToCCProject converts a filesystem path to Claude Code's project directory name.
