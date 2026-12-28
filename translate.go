@@ -28,6 +28,19 @@ type ccStreamEvent struct {
 	// discriminator. Null/absent on the parent's own frames.
 	ParentToolUseID string `json:"parent_tool_use_id,omitempty"`
 
+	// Event is a stream_event frame's piece of the provider's stream, and
+	// APIMessageID the provider's id of the message it is part of, the id
+	// the message's assistant frame carries.
+	Event *struct {
+		Type  string `json:"type"`
+		Index int    `json:"index"`
+		Delta struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"delta"`
+	} `json:"event,omitempty"`
+	APIMessageID string `json:"api_message_id,omitempty"`
+
 	// Result fields
 	DurationMS        int64             `json:"duration_ms,omitempty"`
 	DurationAPIMS     int64             `json:"duration_api_ms,omitempty"`
@@ -138,12 +151,44 @@ func translateEventByType(ev ccStreamEvent, sid string, raw json.RawMessage, agg
 		return nil // consumed internally
 	case "user":
 		return translateUserFrame(ev, sid, raw)
+	case "stream_event":
+		return translateWordsAsWritten(ev, sid, raw, tracker)
 	default:
 		// Forward unknown events as system events for visibility.
 		return []msg.Event{makeEvent(sid, msg.EventSystem, raw, func(e *msg.Event) {
 			e.System = &msg.SystemEvent{Subtype: ev.Type, Message: string(raw)}
 		})}
 	}
+}
+
+// translateWordsAsWritten passes on the reply's text as Claude Code receives
+// it, which it does only for a session with include_partial_messages. The
+// finished block follows in its own assistant frame under the same message id,
+// and readers replace the pieces with it. Everything else such a frame can say
+// (a block's start and stop, a tool call's half-written input, usage) also
+// comes whole in a later frame, so it is dropped here.
+func translateWordsAsWritten(ev ccStreamEvent, sid string, raw json.RawMessage, tracker *identity.Tracker) []msg.Event {
+	if ev.Event == nil || ev.Event.Type != string(msg.StreamEventContentBlockDelta) || ev.Event.Delta.Type != string(msg.DeltaText) || ev.Event.Delta.Text == "" {
+		return nil
+	}
+	messageID := ev.APIMessageID
+	var bridgeMessageID string
+	if tracker != nil && messageID != "" {
+		assigned, err := tracker.AssignMessageID(messageID)
+		if err != nil {
+			log.Printf("[claudecode] tracker assign for streamed message %s: %v", messageID, err)
+		} else {
+			messageID, bridgeMessageID = assigned, assigned
+		}
+	}
+	return []msg.Event{makeEvent(sid, msg.EventStream, raw, func(e *msg.Event) {
+		e.MessageID = bridgeMessageID
+		e.HarnessMessageID = ev.APIMessageID
+		e.Stream = &msg.HarnessStream{
+			MessageID: messageID,
+			Delta:     &msg.BlockDelta{Index: ev.Event.Index, Type: msg.DeltaText, Text: ev.Event.Delta.Text},
+		}
+	})}
 }
 
 // translateUserFrame converts a Claude Code `user` frame into canonical events.

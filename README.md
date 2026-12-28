@@ -672,7 +672,7 @@ Per-session flags wired through `StartParams` (each is added only when the corre
 | `--tools <t...>` | `tools` (`""` disables all, `"default"` enables all) |
 | `--disable-slash-commands` | `disable_slash_commands` |
 | `--no-session-persistence` | `no_session_persistence` |
-| `--include-partial-messages` | `include_partial_messages` |
+| `--include-partial-messages` | `include_partial_messages`: the reply's text also comes as `stream` events while it is written, under the message id its finished `block` then has |
 | `--include-hook-events` | `include_hook_events` |
 | `--replay-user-messages` | `replay_user_messages` |
 | `--settings <path-or-json>` | `settings` |
