@@ -202,6 +202,12 @@ func main() {
 		os.Exit(runOneShot())
 	}
 
+	// -models: the models Claude Code offers here and their efforts. See
+	// models.go.
+	if len(os.Args) > 1 && os.Args[1] == "-models" {
+		os.Exit(runModels(os.Stdout, os.Stderr))
+	}
+
 	if len(os.Args) > 1 && os.Args[1] == "-discover" {
 		project := ""
 		if len(os.Args) > 2 {
