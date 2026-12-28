@@ -52,6 +52,11 @@ type initializeAnswer struct {
 		Response  struct {
 			ClaudeCodeVersion string            `json:"claude_code_version"`
 			Models            []initializeModel `json:"models"`
+			Account           struct {
+				// SubscriptionType names the login's plan; empty for a login
+				// that pays by the token.
+				SubscriptionType string `json:"subscriptionType"`
+			} `json:"account"`
 		} `json:"response"`
 	} `json:"response"`
 }
@@ -62,6 +67,7 @@ type initializeModel struct {
 	DisplayName           string   `json:"displayName"`
 	Description           string   `json:"description"`
 	SupportedEffortLevels []string `json:"supportedEffortLevels"`
+	SupportsFastMode      bool     `json:"supportsFastMode"`
 }
 
 func runModels(stdout, stderr io.Writer) int {
@@ -155,7 +161,10 @@ func modelListOfInitialize(answer initializeAnswer) (msg.HarnessModelList, error
 			continue
 		}
 		offered := msg.HarnessModel{ID: id, Name: model.DisplayName, Description: model.Description, Efforts: []msg.HarnessModelEffort{},
-			SupportsPersistent: slices.Contains(model.SupportedEffortLevels, msg.EffortPersistent)}
+			SupportsPersistent: slices.Contains(model.SupportedEffortLevels, msg.EffortPersistent), ServiceTiers: []msg.HarnessModelServiceTier{}}
+		if model.SupportsFastMode {
+			offered.ServiceTiers = append(offered.ServiceTiers, fastModeServiceTier(answer.Response.Response.Account.SubscriptionType != ""))
+		}
 		for _, level := range model.SupportedEffortLevels {
 			if level != msg.EffortPersistent {
 				offered.Efforts = append(offered.Efforts, msg.HarnessModelEffort{Value: level})

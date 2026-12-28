@@ -105,6 +105,7 @@ type StartParams struct {
 
 	// Additional Claude Code CLI flags
 	Effort                 string          `json:"effort,omitempty"`                   // --effort: reasoning effort (low/medium/high/xhigh/max)
+	ServiceTier            string          `json:"service_tier,omitempty"`             // --settings fastMode: "fast", or empty for standard speed
 	MaxBudgetUSD           float64         `json:"max_budget_usd,omitempty"`           // --max-budget-usd: per-session cost cap
 	DisabledTools          []string        `json:"disabled_tools,omitempty"`           // --disallowed-tools=<name>, one per name: built-in tools Claude Code must not offer
 	Tools                  []string        `json:"tools,omitempty"`                    // --tools=<a,b>: the only built-in tools Claude Code may offer; [] offers none, absent offers its default set
@@ -188,6 +189,10 @@ type Harness struct {
 	// the same reason as model: --effort is how a new process learns it, and
 	// handleResume passes no effort of its own.
 	effort string
+
+	// serviceTier is the session's speed, "" for standard, persisted across
+	// respawns for the same reason. See fast_mode.go.
+	serviceTier string
 
 	// sessionInfo is the last SessionInfo emitted, kept so the effort Claude
 	// Code reports after init or after a change goes out on a copy of it
@@ -788,6 +793,9 @@ func (h *Harness) handleStart(params StartParams) error {
 	if params.Effort != "" {
 		h.effort = params.Effort
 	}
+	if params.ServiceTier != "" {
+		h.serviceTier = params.ServiceTier
+	}
 	if params.Settings != "" {
 		h.settings = params.Settings
 	}
@@ -939,8 +947,12 @@ func (h *Harness) handleStart(params StartParams) error {
 		extraArgs = append(extraArgs, "--replay-user-messages")
 	}
 	// h.settings, not params.Settings — see the struct field.
-	if h.settings != "" {
-		extraArgs = append(extraArgs, "--settings", h.settings)
+	settings, err := settingsForSpawn(h.settings, h.serviceTier)
+	if err != nil {
+		return err
+	}
+	if settings != "" {
+		extraArgs = append(extraArgs, "--settings", settings)
 	}
 	if len(params.SettingSources) > 0 {
 		extraArgs = append(extraArgs, "--setting-sources", strings.Join(params.SettingSources, ","))
@@ -1344,6 +1356,9 @@ type SessionConfigParams struct {
 	Effort        string   `json:"effort,omitempty"`
 	MaxBudget     *float64 `json:"max_budget,omitempty"`
 	DisabledTools []string `json:"disabled_tools,omitempty"`
+	// ServiceTier is nil when the change says nothing about speed, and empty
+	// for standard speed.
+	ServiceTier *string `json:"service_tier,omitempty"`
 }
 
 // handleConfig is the entry point for "config:<json>" method routing from the
@@ -1385,7 +1400,8 @@ func (h *Harness) handleConfig(raw json.RawMessage) error {
 // handleSessionConfig applies the bridge-server's session-config payload to a
 // running session. Model and effort change under a live Claude Code process
 // (set_model, and apply_flag_settings with effortLevel — measured against
-// Claude Code 2.1.282, whose get_settings then reports the new effort).
+// Claude Code 2.1.282, whose get_settings then reports the new effort), and so
+// does the service tier (fast_mode.go).
 // --max-budget-usd and --disallowed-tools are spawn-time CLI flags, so a
 // request to change them mid-session is reported as not applied rather than
 // dropped. Every request answers with a system event naming exactly what
@@ -1409,6 +1425,12 @@ func (h *Harness) handleSessionConfig(raw json.RawMessage) error {
 		}
 		applied = append(applied, "effort="+params.Effort)
 	}
+	if params.ServiceTier != nil {
+		if err := h.handleSetServiceTier(*params.ServiceTier); err != nil {
+			return fmt.Errorf("config: set service tier to %q: %w", *params.ServiceTier, err)
+		}
+		applied = append(applied, fmt.Sprintf("service_tier=%q", *params.ServiceTier))
+	}
 	if params.MaxBudget != nil {
 		startTimeOnly = append(startTimeOnly, "max_budget")
 	}
@@ -1417,7 +1439,7 @@ func (h *Harness) handleSessionConfig(raw json.RawMessage) error {
 	}
 
 	if len(applied) == 0 && len(startTimeOnly) == 0 {
-		return fmt.Errorf("config: payload sets nothing (want a subtype, or one of model/effort/max_budget/disabled_tools)")
+		return fmt.Errorf("config: payload sets nothing (want a subtype, or one of model/effort/service_tier/max_budget/disabled_tools)")
 	}
 
 	subtype, message := "config_updated", "applied "+strings.Join(applied, " ")

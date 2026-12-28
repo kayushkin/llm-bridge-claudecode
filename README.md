@@ -256,7 +256,7 @@ In addition to the JSON-RPC dispatch loop, the binary supports a few one-shot su
 | `-version` | Print the harness version (currently `0.1.0`) and exit. |
 | `-discover [project]` | List known sessions as JSON. Source of truth is `state.db`; on-disk `~/.claude/projects/<project>/*.jsonl` files not yet in `state.db` are cold-imported as synthetic single-rollout sessions. `project` filters to one project dir. |
 | `-import-history <session_id> [path]` | Replay a CC session `.jsonl` as NDJSON `msg.Event` lines on stdout. If `path` is omitted, resolves `session_id` via `state.db` (latest rollout in the chain), falling back to a direct filesystem walk for a harness UUID. Exits 0 as a no-op when nothing resolves. |
-| `-models` | A `msg.HarnessModelList`: the models Claude Code offers in its own picker, each with the efforts it takes, lowest first. Read from the answer to the `initialize` control request, which needs no conversation and spends no tokens. |
+| `-models` | A `msg.HarnessModelList`: the models Claude Code offers in its own picker, each with the efforts it takes, lowest first, and its service tiers: `fast` where the model has fast mode, with `outside_plan` true on a subscription login, which pays for fast mode in usage credits. Read from the answer to the `initialize` control request, which needs no conversation and spends no tokens. |
 | `-otel-sidecar` | PTY-mode companion. Starts a standalone OTLP receiver + rollout tailer, prints the receiver URL on stdout line 1 (for `OTEL_EXPORTER_OTLP_ENDPOINT`), and POSTs translated events to `<LLMBRIDGE_BRIDGE_SERVER_URL>/sidecar/event/<bridge_id>`. Exits when its stdin closes. Spawned by bridge-server, not invoked by hand. |
 | `-conversation-status <uuid>` | `{"harness_session_id","saved"}`: whether a project folder under the projects root holds `<uuid>.jsonl`. |
 | `-archive-candidates <cutoff>` | NDJSON, one `{"harness_session_id","working_dir","newest_modification","total_bytes","file_count"}` per conversation whose every file was last modified before the RFC 3339 cutoff. |
@@ -676,6 +676,7 @@ Per-session flags wired through `StartParams` (each is added only when the corre
 | `--include-hook-events` | `include_hook_events` |
 | `--replay-user-messages` | `replay_user_messages` |
 | `--settings <path-or-json>` | `settings` |
+| `--settings` with `fastMode` | `service_tier` (`fast`, or empty for standard speed; merged into `settings`, and changed on a running session through `apply_flag_settings`) |
 | `--setting-sources <a,b>` | `setting_sources` |
 | `--plugin-dir <dir>` (repeatable) | `plugin_dirs` |
 | `--bare` | `bare` |
