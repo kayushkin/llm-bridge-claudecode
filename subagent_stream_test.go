@@ -229,7 +229,7 @@ func TestLiveClaudeCodeStillReportsSubagentsWhole(t *testing.T) {
 		t.Fatalf("telemetry receiver: %v", err)
 	}
 	telemetry.Start()
-	proc, err := spawnClaudeCode(&Config{ClaudePath: claudePath, WorkDir: t.TempDir()}, "", nil, telemetry,
+	proc, err := spawnClaudeCode(&Config{ClaudePath: claudePath, WorkDir: t.TempDir()}, "", nil, telemetry, promptFiles{},
 		"--model", "haiku", "--permission-mode", "bypassPermissions", "--setting-sources", "", "--strict-mcp-config")
 	if err != nil {
 		t.Fatalf("spawn claude: %v", err)

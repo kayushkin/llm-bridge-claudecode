@@ -52,7 +52,7 @@ func spawnWithTelemetry(t *testing.T, mode string, emit func(msg.Event)) (*CCPro
 	}
 	recv.Start()
 
-	proc, err := spawnClaudeCode(&Config{ClaudePath: path}, canaryUUID, nil, recv)
+	proc, err := spawnClaudeCode(&Config{ClaudePath: path}, canaryUUID, nil, recv, promptFiles{})
 	if err != nil {
 		t.Fatalf("spawn fake claude: %v", err)
 	}

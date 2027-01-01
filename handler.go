@@ -93,8 +93,8 @@ type StartParams struct {
 
 	// Claude Code CLI flags (start-time)
 	Model              string   `json:"model,omitempty"`                // --model: the model this session runs on; overrides the CLAUDE_MODEL default
-	SystemPrompt       string   `json:"system_prompt,omitempty"`        // --system-prompt: replace default system prompt
-	AppendSystemPrompt string   `json:"append_system_prompt,omitempty"` // --append-system-prompt: append to default system prompt
+	SystemPrompt       string   `json:"system_prompt,omitempty"`        // --system-prompt-file: replace default system prompt
+	AppendSystemPrompt string   `json:"append_system_prompt,omitempty"` // --append-system-prompt-file: append to default system prompt
 	AddDirs            []string `json:"add_dirs,omitempty"`             // --add-dir: additional directories for tool access
 	MCPConfig          string   `json:"mcp_config,omitempty"`           // --mcp-config: MCP server config JSON file path
 	JSONSchema         string   `json:"json_schema,omitempty"`          // --json-schema: structured output validation schema
@@ -876,12 +876,6 @@ func (h *Harness) handleStart(params StartParams) error {
 		extraArgs = append(extraArgs, "--model", model)
 	}
 
-	if params.SystemPrompt != "" {
-		extraArgs = append(extraArgs, "--system-prompt", params.SystemPrompt)
-	}
-	if params.AppendSystemPrompt != "" {
-		extraArgs = append(extraArgs, "--append-system-prompt", params.AppendSystemPrompt)
-	}
 	for _, dir := range params.AddDirs {
 		extraArgs = append(extraArgs, "--add-dir", dir)
 	}
@@ -1098,7 +1092,11 @@ func (h *Harness) handleStart(params StartParams) error {
 	}
 	otelRecv.Start()
 
-	proc, err := spawnClaudeCode(cfg, params.SessionID, h.allowedTools, otelRecv, extraArgs...)
+	prompts, err := writePromptFiles(params.SystemPrompt, params.AppendSystemPrompt)
+	var proc *CCProcess
+	if err == nil {
+		proc, err = spawnClaudeCode(cfg, params.SessionID, h.allowedTools, otelRecv, prompts, extraArgs...)
+	}
 	if err != nil {
 		// Spawn failed before CC could mint a session UUID — the chain
 		// rotation never happened. Orphan any pending WAL row and clear

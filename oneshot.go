@@ -173,9 +173,15 @@ func runOneShot() int {
 		args = append(args, "--effort", req.Effort)
 	}
 	if req.SystemPrompt != "" {
-		// Full replacement, not --append-system-prompt: a classifier wants
+		// Full replacement, not --append-system-prompt-file: a classifier wants
 		// its own instructions, not Claude Code's agentic preamble.
-		args = append(args, "--system-prompt", req.SystemPrompt)
+		prompts, err := writePromptFiles(req.SystemPrompt, "")
+		if err != nil {
+			writeOneShotError(err.Error())
+			return 1
+		}
+		defer prompts.remove()
+		args = append(args, prompts.arguments...)
 	}
 
 	// Transcripts group under the cwd's project dir. A dedicated directory

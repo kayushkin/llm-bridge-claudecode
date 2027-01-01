@@ -98,7 +98,16 @@ type ccControlRequest struct {
 // invisible to stream-json) flows back as EventAPICall events. The
 // returned CCProcess takes ownership and shuts the receiver down after
 // the subprocess exits.
-func spawnClaudeCode(cfg *Config, sessionID string, allowedTools []string, otelRecv *OTelReceiver, extraArgs ...string) (*CCProcess, error) {
+//
+// It owns prompts from the call on: their files are removed when the
+// subprocess exits, or at once when it cannot be started.
+func spawnClaudeCode(cfg *Config, sessionID string, allowedTools []string, otelRecv *OTelReceiver, prompts promptFiles, extraArgs ...string) (_ *CCProcess, err error) {
+	defer func() {
+		if err != nil {
+			prompts.remove()
+		}
+	}()
+
 	args := []string{
 		"-p",
 		"--input-format", "stream-json",
@@ -111,6 +120,7 @@ func spawnClaudeCode(cfg *Config, sessionID string, allowedTools []string, otelR
 		args = append(args, allowedTools...)
 	}
 
+	args = append(args, prompts.arguments...)
 	args = append(args, extraArgs...)
 
 	cmd := exec.Command(cfg.ClaudePath, args...)
@@ -175,6 +185,8 @@ func spawnClaudeCode(cfg *Config, sessionID string, allowedTools []string, otelR
 	// costs only itself.
 	go func() {
 		p.err = cmd.Wait()
+		// Before done, which the harness's own exit waits for.
+		prompts.remove()
 		close(p.done)
 		if p.otelRecv != nil {
 			time.Sleep(2 * time.Second)

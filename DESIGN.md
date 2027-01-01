@@ -455,8 +455,8 @@ Model / cost / effort:
 
 Prompts / context:
 ```bash
-  [--system-prompt <prompt>]           # Replace system prompt
-  [--append-system-prompt <prompt>]    # Append to system prompt
+  [--system-prompt-file <path>]        # Replace system prompt
+  [--append-system-prompt-file <path>] # Append to system prompt
   [--add-dir <dirs...>]                # Additional tool access dirs
   [--file <file_id:path> ...]          # File resources to download at start
   [--json-schema <schema>]             # Structured output validation

@@ -164,7 +164,7 @@ func TestLiveClaudeCodeReportsItsAutoCompactThreshold(t *testing.T) {
 	t.Cleanup(restore)
 	cfg := &Config{ClaudePath: claudePath, WorkDir: t.TempDir()}
 	h := NewHarness(cfg)
-	proc, err := spawnClaudeCode(cfg, "", nil, nil, "--model", "haiku")
+	proc, err := spawnClaudeCode(cfg, "", nil, nil, promptFiles{}, "--model", "haiku")
 	if err != nil {
 		t.Fatalf("spawn claude: %v", err)
 	}

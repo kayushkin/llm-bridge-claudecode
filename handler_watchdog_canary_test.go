@@ -161,7 +161,7 @@ func spawnCanary(t *testing.T, mode string, idle time.Duration, extraArgs ...str
 	h.bridgeSessionID = "canary-bridge"
 	h.sessionID = canaryUUID
 
-	proc, err := spawnClaudeCode(cfg, canaryUUID, nil, nil, extraArgs...)
+	proc, err := spawnClaudeCode(cfg, canaryUUID, nil, nil, promptFiles{}, extraArgs...)
 	if err != nil {
 		t.Fatalf("spawn fake claude: %v", err)
 	}

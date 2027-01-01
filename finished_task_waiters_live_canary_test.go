@@ -40,7 +40,7 @@ func TestLiveClaudeCodeStillHoldsNoticeBehindFileWatcher(t *testing.T) {
 	claudeVersion := strings.TrimSpace(string(versionOutput))
 	t.Logf("claude %s", claudeVersion)
 
-	proc, err := spawnClaudeCode(&Config{ClaudePath: claudePath, WorkDir: t.TempDir()}, "", nil, nil,
+	proc, err := spawnClaudeCode(&Config{ClaudePath: claudePath, WorkDir: t.TempDir()}, "", nil, nil, promptFiles{},
 		"--model", "sonnet", "--permission-mode", "bypassPermissions")
 	if err != nil {
 		t.Fatalf("spawn claude: %v", err)

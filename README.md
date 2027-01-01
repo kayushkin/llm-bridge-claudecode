@@ -656,8 +656,8 @@ Per-session flags wired through `StartParams` (each is added only when the corre
 | `--session-id <uuid>` | `session_id_override` only — bridge session IDs aren't UUIDs, so by default CC picks its own |
 | `--name <name>` | `display_name` (path-like values are skipped) |
 | `--model <model>` | env `CLAUDE_MODEL` |
-| `--system-prompt <p>` | `system_prompt` |
-| `--append-system-prompt <p>` | `append_system_prompt` (kept from a conversation's first start; Claude Code ignores it on a resume) |
+| `--system-prompt-file <path>` | `system_prompt`, written to a file only this user can read and removed when Claude Code exits (`prompt_files.go`): an argument over 131,072 bytes stops a program from starting on Linux, and any user can read a running program's arguments |
+| `--append-system-prompt-file <path>` | `append_system_prompt`, in a file the same way (kept from a conversation's first start; Claude Code ignores it on a resume) |
 | `--add-dir <dir>` (repeatable) | `add_dirs` |
 | `--mcp-config <path>` | `mcp_config` |
 | `--strict-mcp-config` | `strict_mcp_config` |
