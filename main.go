@@ -302,18 +302,11 @@ func main() {
 		log.Fatalf("open state.db: %v", err)
 	}
 
-	// Handle signals for graceful shutdown.
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
-		sig := <-sigs
-		log.Printf("received %v, shutting down", sig)
-		if sig == syscall.SIGINT {
-			h.Interrupt()
-		} else {
-			h.Shutdown()
-			os.Exit(0)
-		}
+		obeyStopSignals(signals, h.Interrupt, h.Shutdown)
+		os.Exit(0)
 	}()
 
 	// Read JSON-RPC requests from llm-bridge on stdin. ndjson.ReadLine carries
