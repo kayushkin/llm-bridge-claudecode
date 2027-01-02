@@ -28,6 +28,11 @@ type ccStreamEvent struct {
 	// discriminator. Null/absent on the parent's own frames.
 	ParentToolUseID string `json:"parent_tool_use_id,omitempty"`
 
+	// IsSynthetic is true on a user frame Claude Code wrote itself: the size
+	// of a picture it showed the model, a skill's text, the summary that
+	// replaces a conversation that ran out of room.
+	IsSynthetic bool `json:"isSynthetic,omitempty"`
+
 	// Event is a stream_event frame's piece of the provider's stream, and
 	// APIMessageID the provider's id of the message it is part of, the id
 	// the message's assistant frame carries.
@@ -242,6 +247,7 @@ func translateUserFrame(ev ccStreamEvent, sid string, raw json.RawMessage) []msg
 		if text := extractUserText(m.Content); text != "" {
 			events = append(events, makeEvent(sid, msg.EventUserMessage, raw, func(e *msg.Event) {
 				e.Result = &msg.ResultEvent{Text: text}
+				e.WrittenByHarness = ev.IsSynthetic
 			}))
 		}
 	}

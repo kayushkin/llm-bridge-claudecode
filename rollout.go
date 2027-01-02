@@ -247,6 +247,7 @@ func translateRolloutEntry(stored ccStoredEvent) []msg.Event {
 					HarnessSessionID: stored.SessionID,
 					Timestamp:        ts,
 					Result:           &msg.ResultEvent{Text: b.Text},
+					WrittenByHarness: stored.writtenByClaudeCode(),
 				})
 			case "tool_result":
 				out = append(out, msg.Event{

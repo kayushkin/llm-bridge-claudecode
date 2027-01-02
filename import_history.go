@@ -16,6 +16,16 @@ type ccStoredEvent struct {
 	SessionID string          `json:"sessionId"`
 	Timestamp string          `json:"timestamp"`
 	Message   json.RawMessage `json:"message"`
+
+	// IsMeta and IsCompactSummary mark a user line Claude Code wrote itself:
+	// the size of a picture or a skill's text, and the summary that replaces a
+	// conversation that ran out of room.
+	IsMeta           bool `json:"isMeta"`
+	IsCompactSummary bool `json:"isCompactSummary"`
+}
+
+func (stored ccStoredEvent) writtenByClaudeCode() bool {
+	return stored.IsMeta || stored.IsCompactSummary
 }
 
 // ccStoredMessage is the message payload in stored events.
@@ -261,7 +271,8 @@ func translateUserEvent(stored ccStoredEvent, sessionID string, ts time.Time) []
 			Result: &msg.ResultEvent{
 				Text: text,
 			},
-			Raw: stored.Message,
+			WrittenByHarness: stored.writtenByClaudeCode(),
+			Raw:              stored.Message,
 		})
 	}
 	return events
