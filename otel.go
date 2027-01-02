@@ -505,6 +505,7 @@ func translateUserPrompt(attrs map[string]string, ts time.Time) (msg.Event, bool
 			Text: body,
 		},
 	}
+	nameSenderOfSessionMessage(&ev)
 	tagOTelSource(&ev)
 	return ev, true
 }
